@@ -1,17 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import {
-  deleteEvent,
-  getEvent,
-} from "../api/events.api";
-import {
-  getMyRegistrations,
-  registerForEvent,
-} from "../api/registrations.api";
-import {
-  createReview,
-  getEventReviews,
-} from "../api/reviews.api";
+import { deleteEvent, getEvent } from "../api/events.api";
+import { getMyRegistrations, registerForEvent } from "../api/registrations.api";
+import { createReview, getEventReviews } from "../api/reviews.api";
 import { useAuth } from "../context/AuthContext";
 import Loader from "../components/common/Loader";
 import ErrorMessage from "../components/common/ErrorMessage";
@@ -25,12 +16,13 @@ const EventDetailsPage = () => {
 
   const [event, setEvent] = useState<Event | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
-  const [isRegistered, setIsRegistered] = useState(false);
+  const [registeredEventId, setRegisteredEventId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [reviewsLoading, setReviewsLoading] = useState(true);
   const [registrationLoading, setRegistrationLoading] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [error, setError] = useState("");
   const [reviewsError, setReviewsError] = useState("");
@@ -41,6 +33,8 @@ const EventDetailsPage = () => {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
 
+  const isRegistered = isAuthenticated && registeredEventId === id;
+
   const loadEvent = useCallback(async () => {
     if (!id) {
       setError("Не вказано ідентифікатор події.");
@@ -49,11 +43,11 @@ const EventDetailsPage = () => {
     }
 
     setLoading(true);
-    setError("");
 
     try {
       const data = await getEvent(id);
       setEvent(data);
+      setError("");
     } catch {
       setError("Не вдалося завантажити інформацію про подію.");
     } finally {
@@ -63,15 +57,17 @@ const EventDetailsPage = () => {
 
   const loadReviews = useCallback(async () => {
     if (!id) {
+      setReviewsError("Не вказано ідентифікатор події.");
+      setReviewsLoading(false);
       return;
     }
 
     setReviewsLoading(true);
-    setReviewsError("");
 
     try {
       const data = await getEventReviews(id);
       setReviews(data);
+      setReviewsError("");
     } catch {
       setReviewsError("Не вдалося завантажити відгуки.");
     } finally {
@@ -79,84 +75,129 @@ const EventDetailsPage = () => {
     }
   }, [id]);
 
-  const loadRegistrationStatus = useCallback(async () => {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadEvent();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [loadEvent]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadReviews();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [loadReviews]);
+
+  useEffect(() => {
     if (!isAuthenticated || !id) {
-      setIsRegistered(false);
       return;
     }
 
-    try {
-      const registrations = await getMyRegistrations();
+    let cancelled = false;
 
-      const registered = registrations.some((registration: Registration) => {
-        const eventId =
-          typeof registration.eventId === "string"
-            ? registration.eventId
-            : registration.eventId._id;
+    const timer = window.setTimeout(() => {
+      const loadStatus = async () => {
+        try {
+          const registrations = await getMyRegistrations();
 
-        return eventId === id && registration.status === "registered";
-      });
+          if (cancelled) {
+            return;
+          }
 
-      setIsRegistered(registered);
-    } catch {
-      setIsRegistered(false);
-    }
+          const registered = registrations.some(
+            (registration: Registration) => {
+              const eventId =
+                typeof registration.eventId === "string"
+                  ? registration.eventId
+                  : registration.eventId._id;
+
+              return (
+                eventId === id &&
+                registration.status === "registered"
+              );
+            }
+          );
+
+          setRegisteredEventId(registered ? id : null);
+        } catch {
+          if (!cancelled) {
+            setRegisteredEventId(null);
+          }
+        }
+      };
+
+      void loadStatus();
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [id, isAuthenticated]);
 
-  useEffect(() => {
+  const handleEventRetry = () => {
     void loadEvent();
-    void loadReviews();
-  }, [loadEvent, loadReviews]);
+  };
 
-  useEffect(() => {
-    void loadRegistrationStatus();
-  }, [loadRegistrationStatus]);
+  const handleReviewsRetry = () => {
+    void loadReviews();
+  };
 
   const handleRegistration = async () => {
-  if (!id) {
-    return;
-  }
+    if (!id) {
+      return;
+    }
 
-  setRegistrationLoading(true);
-  setRegistrationError("");
+    setRegistrationLoading(true);
+    setRegistrationError("");
 
-  try {
-    await registerForEvent(id);
-    setIsRegistered(true);
-  } catch (error) {
-    setRegistrationError(
-      error instanceof Error
-        ? error.message
-        : "Не вдалося зареєструватися на подію."
+    try {
+      await registerForEvent(id);
+      setRegisteredEventId(id);
+    } catch (requestError) {
+      setRegistrationError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Не вдалося зареєструватися на подію."
+      );
+    } finally {
+      setRegistrationLoading(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!id) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Ви впевнені, що хочете видалити цю подію?"
     );
-  } finally {
-    setRegistrationLoading(false);
-  }
-};
-const handleDelete = async () => {
-  if (!id) {
-    return;
-  }
 
-  const confirmed = window.confirm(
-    "Ви впевнені, що хочете видалити цю подію?"
-  );
+    if (!confirmed) {
+      return;
+    }
 
-  if (!confirmed) {
-    return;
-  }
+    setDeleting(true);
+    setError("");
 
-  try {
-    await deleteEvent(id);
-    navigate("/");
-  } catch (error) {
-    setError(
-      error instanceof Error
-        ? error.message
-        : "Не вдалося видалити подію."
-    );
-  }
-};
+    try {
+      await deleteEvent(id);
+      navigate("/");
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Не вдалося видалити подію."
+      );
+
+      setDeleting(false);
+    }
+  };
+
   const handleReviewSubmit = async (
     formEvent: FormEvent<HTMLFormElement>
   ) => {
@@ -187,10 +228,10 @@ const handleDelete = async () => {
       setReviewSuccess("Відгук успішно додано.");
 
       await loadReviews();
-    } catch (error) {
+    } catch (requestError) {
       setReviewError(
-        error instanceof Error
-          ? error.message
+        requestError instanceof Error
+          ? requestError.message
           : "Не вдалося додати відгук."
       );
     } finally {
@@ -207,7 +248,7 @@ const handleDelete = async () => {
       <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <ErrorMessage
           message={error || "Подію не знайдено."}
-          onRetry={() => void loadEvent()}
+          onRetry={handleEventRetry}
         />
       </main>
     );
@@ -231,6 +272,12 @@ const handleDelete = async () => {
     typeof event.organizerId === "string"
       ? "Організатор"
       : event.organizerId.name;
+
+  const isEventOwner =
+    isAuthenticated &&
+    user?.role === "organizer" &&
+    typeof event.organizerId !== "string" &&
+    event.organizerId._id === user.id;
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
@@ -265,6 +312,7 @@ const handleDelete = async () => {
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
                 Дата і час
               </p>
+
               <p className="mt-1 font-medium text-slate-800">
                 {formattedDate}, {formattedTime}
               </p>
@@ -274,6 +322,7 @@ const handleDelete = async () => {
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
                 Місце
               </p>
+
               <p className="mt-1 font-medium text-slate-800">
                 {event.location}
               </p>
@@ -288,28 +337,29 @@ const handleDelete = async () => {
             <p className="mt-3 whitespace-pre-line leading-7 text-slate-600">
               {event.description}
             </p>
-            {isAuthenticated &&
-  user?.role === "organizer" &&
-  typeof event.organizerId !== "string" &&
-  event.organizerId._id === user.id && (
-    <div className="mt-5 flex flex-wrap gap-3">
-  <button
-    type="button"
-    onClick={() => navigate(`/events/${event._id}/edit`)}
-    className="rounded-lg bg-indigo-600 px-5 py-2.5 font-medium text-white transition hover:bg-indigo-700"
-  >
-    Редагувати подію
-  </button>
 
-  <button
-    type="button"
-    onClick={() => void handleDelete()}
-    className="rounded-lg bg-red-600 px-5 py-2.5 font-medium text-white transition hover:bg-red-700"
-  >
-    Видалити подію
-  </button>
-</div>
-  )}
+            {isEventOwner && (
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/events/${event._id}/edit`)
+                  }
+                  className="rounded-lg bg-indigo-600 px-5 py-2.5 font-medium text-white transition hover:bg-indigo-700"
+                >
+                  Редагувати подію
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleDelete()}
+                  disabled={deleting}
+                  className="rounded-lg bg-red-600 px-5 py-2.5 font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {deleting ? "Видалення..." : "Видалити подію"}
+                </button>
+              </div>
+            )}
           </div>
 
           {isAuthenticated && !isPastEvent && (
@@ -322,7 +372,7 @@ const handleDelete = async () => {
                 <>
                   <button
                     type="button"
-                    onClick={handleRegistration}
+                    onClick={() => void handleRegistration()}
                     disabled={registrationLoading}
                     className="w-full rounded-lg bg-indigo-600 px-5 py-3 font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                   >
@@ -362,12 +412,14 @@ const handleDelete = async () => {
         </h2>
 
         <div className="mt-5">
-          {reviewsLoading && <Loader text="Завантажуємо відгуки..." />}
+          {reviewsLoading && (
+            <Loader text="Завантажуємо відгуки..." />
+          )}
 
           {!reviewsLoading && reviewsError && (
             <ErrorMessage
               message={reviewsError}
-              onRetry={() => void loadReviews()}
+              onRetry={handleReviewsRetry}
             />
           )}
 
@@ -438,8 +490,8 @@ const handleDelete = async () => {
               <select
                 id="rating"
                 value={rating}
-                onChange={(event) =>
-                  setRating(Number(event.target.value))
+                onChange={(inputEvent) =>
+                  setRating(Number(inputEvent.target.value))
                 }
                 disabled={reviewLoading}
                 className="rounded-lg border border-slate-300 px-4 py-2.5 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
@@ -463,7 +515,9 @@ const handleDelete = async () => {
               <textarea
                 id="comment"
                 value={comment}
-                onChange={(event) => setComment(event.target.value)}
+                onChange={(inputEvent) =>
+                  setComment(inputEvent.target.value)
+                }
                 placeholder="Поділіться своїми враженнями..."
                 rows={5}
                 disabled={reviewLoading}
@@ -472,7 +526,9 @@ const handleDelete = async () => {
             </div>
 
             {reviewError && (
-              <p className="text-sm text-red-600">{reviewError}</p>
+              <p className="text-sm text-red-600">
+                {reviewError}
+              </p>
             )}
 
             {reviewSuccess && (
@@ -495,5 +551,6 @@ const handleDelete = async () => {
       )}
     </main>
   );
-  };
+};
+
 export default EventDetailsPage;

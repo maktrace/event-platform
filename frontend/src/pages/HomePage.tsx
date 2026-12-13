@@ -12,12 +12,10 @@ const HomePage = () => {
   const [error, setError] = useState("");
 
   const loadEvents = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       const data = await getEvents();
       setEvents(data);
+      setError("");
     } catch {
       setError("Не вдалося завантажити список подій.");
     } finally {
@@ -26,8 +24,35 @@ const HomePage = () => {
   }, []);
 
   useEffect(() => {
+  let ignore = false;
+
+  getEvents()
+    .then((data) => {
+      if (!ignore) {
+        setEvents(data);
+      }
+    })
+    .catch(() => {
+      if (!ignore) {
+        setError("Не вдалося завантажити список подій.");
+      }
+    })
+    .finally(() => {
+      if (!ignore) {
+        setLoading(false);
+      }
+    });
+
+  return () => {
+    ignore = true;
+  };
+}, []);
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError("");
     void loadEvents();
-  }, [loadEvents]);
+  };
 
   return (
     <main>
@@ -66,7 +91,7 @@ const HomePage = () => {
         {!loading && error && (
           <ErrorMessage
             message={error}
-            onRetry={() => void loadEvents()}
+            onRetry={handleRetry}
           />
         )}
 

@@ -22,13 +22,8 @@ const EditEventPage = () => {
 
   const loadEvent = useCallback(async () => {
     if (!id) {
-      setError("Не вказано ідентифікатор події.");
-      setLoading(false);
       return;
     }
-
-    setLoading(true);
-    setError("");
 
     try {
       const data = await getEvent(id);
@@ -48,6 +43,7 @@ const EditEventPage = () => {
         .slice(0, 16);
 
       setDate(localDate);
+      setError("");
     } catch {
       setError("Не вдалося завантажити подію.");
     } finally {
@@ -56,10 +52,60 @@ const EditEventPage = () => {
   }, [id]);
 
   useEffect(() => {
-    void loadEvent();
-  }, [loadEvent]);
+    if (!id) {
+      return;
+    }
 
-  const handleSubmit = async (formEvent: FormEvent<HTMLFormElement>) => {
+    let cancelled = false;
+
+    getEvent(id)
+      .then((data) => {
+        if (cancelled) {
+          return;
+        }
+
+        setEvent(data);
+        setTitle(data.title);
+        setDescription(data.description);
+        setLocation(data.location);
+
+        const eventDate = new Date(data.date);
+
+        const localDate = new Date(
+          eventDate.getTime() -
+            eventDate.getTimezoneOffset() * 60 * 1000
+        )
+          .toISOString()
+          .slice(0, 16);
+
+        setDate(localDate);
+        setError("");
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("Не вдалося завантажити подію.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError("");
+    void loadEvent();
+  };
+
+  const handleSubmit = async (
+    formEvent: FormEvent<HTMLFormElement>
+  ) => {
     formEvent.preventDefault();
 
     if (!id) {
@@ -117,6 +163,14 @@ const EditEventPage = () => {
     }
   };
 
+  if (!id) {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
+        <ErrorMessage message="Не вказано ідентифікатор події." />
+      </main>
+    );
+  }
+
   if (loading) {
     return <Loader text="Завантажуємо подію..." />;
   }
@@ -126,7 +180,7 @@ const EditEventPage = () => {
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
         <ErrorMessage
           message={error}
-          onRetry={() => void loadEvent()}
+          onRetry={handleRetry}
         />
       </main>
     );
@@ -164,7 +218,7 @@ const EditEventPage = () => {
               id="title"
               type="text"
               value={title}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(inputEvent) => setTitle(inputEvent.target.value)}
               disabled={saving}
               className="w-full rounded-lg border border-slate-300 px-4 py-2.5 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-100"
             />
@@ -181,7 +235,9 @@ const EditEventPage = () => {
             <textarea
               id="description"
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(inputEvent) =>
+                setDescription(inputEvent.target.value)
+              }
               rows={6}
               disabled={saving}
               className="w-full resize-y rounded-lg border border-slate-300 px-4 py-3 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-100"
@@ -201,7 +257,7 @@ const EditEventPage = () => {
                 id="date"
                 type="datetime-local"
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(inputEvent) => setDate(inputEvent.target.value)}
                 disabled={saving}
                 className="w-full rounded-lg border border-slate-300 px-4 py-2.5 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-100"
               />
@@ -219,7 +275,9 @@ const EditEventPage = () => {
                 id="location"
                 type="text"
                 value={location}
-                onChange={(event) => setLocation(event.target.value)}
+                onChange={(inputEvent) =>
+                  setLocation(inputEvent.target.value)
+                }
                 disabled={saving}
                 className="w-full rounded-lg border border-slate-300 px-4 py-2.5 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-100"
               />

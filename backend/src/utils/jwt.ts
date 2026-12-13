@@ -6,29 +6,40 @@ interface JwtPayload {
   role: UserRole;
 }
 
-export const generateToken = (
-  userId: string,
-  role: UserRole
-): string => {
+const getJwtSecret = (): string => {
   const secret = process.env.JWT_SECRET;
 
   if (!secret) {
     throw new Error("JWT_SECRET is not defined");
   }
 
+  return secret;
+};
+
+export const generateToken = (
+  userId: string,
+  role: UserRole
+): string => {
   return jwt.sign(
     { userId, role },
-    secret,
+    getJwtSecret(),
     { expiresIn: "7d" }
   );
 };
 
 export const verifyToken = (token: string): JwtPayload => {
-  const secret = process.env.JWT_SECRET;
+  const payload = jwt.verify(token, getJwtSecret());
 
-  if (!secret) {
-    throw new Error("JWT_SECRET is not defined");
+  if (
+    typeof payload === "string" ||
+    typeof payload.userId !== "string" ||
+    !["user", "organizer"].includes(payload.role)
+  ) {
+    throw new Error("Invalid token payload");
   }
 
-  return jwt.verify(token, secret) as JwtPayload;
+  return {
+    userId: payload.userId,
+    role: payload.role as UserRole,
+  };
 };

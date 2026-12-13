@@ -1,7 +1,6 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -34,38 +33,43 @@ const AuthContext = createContext<AuthContextValue | undefined>(
 
 interface AuthProviderProps {
   children: ReactNode;
-}
+};
+
+// Відновлення користувача під час ініціалізації стану.
+const getInitialUser = (): User | null => {
+  const savedToken = localStorage.getItem(TOKEN_KEY);
+  const savedUser = localStorage.getItem(USER_KEY);
+
+  if (!savedToken || !savedUser) {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    return null;
+  }
+
+  try {
+    return JSON.parse(savedUser) as User;
+  } catch {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    return null;
+  }
+};
 
 export const AuthProvider = ({
   children,
 }: AuthProviderProps) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const savedToken = localStorage.getItem(TOKEN_KEY);
-    const savedUser = localStorage.getItem(USER_KEY);
-
-    if (savedToken && savedUser) {
-      try {
-        setUser(JSON.parse(savedUser) as User);
-      } catch {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
-      }
-    }
-
-    setLoading(false);
-  }, []);
+  const [user, setUser] = useState<User | null>(getInitialUser);
 
   const saveAuthData = (token: string, userData: User) => {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(userData));
+
     setUser(userData);
   };
 
   const login = async (data: LoginData): Promise<void> => {
     const result = await loginUser(data);
+
     saveAuthData(result.token, result.user);
   };
 
@@ -73,12 +77,14 @@ export const AuthProvider = ({
     data: RegisterData
   ): Promise<void> => {
     const result = await registerUser(data);
+
     saveAuthData(result.token, result.user);
   };
 
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+
     setUser(null);
   };
 
@@ -88,7 +94,7 @@ export const AuthProvider = ({
         user,
         isAuthenticated: Boolean(user),
         isOrganizer: user?.role === "organizer",
-        loading,
+        loading: false,
         login,
         register,
         logout,

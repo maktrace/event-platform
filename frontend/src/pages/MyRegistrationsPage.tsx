@@ -12,12 +12,10 @@ const MyRegistrationsPage = () => {
   const [error, setError] = useState("");
 
   const loadRegistrations = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       const data = await getMyRegistrations();
       setRegistrations(data);
+      setError("");
     } catch {
       setError("Не вдалося завантажити ваші реєстрації.");
     } finally {
@@ -26,8 +24,35 @@ const MyRegistrationsPage = () => {
   }, []);
 
   useEffect(() => {
+  let ignore = false;
+
+  getMyRegistrations()
+    .then((data) => {
+      if (!ignore) {
+        setRegistrations(data);
+      }
+    })
+    .catch(() => {
+      if (!ignore) {
+        setError("Не вдалося завантажити ваші реєстрації.");
+      }
+    })
+    .finally(() => {
+      if (!ignore) {
+        setLoading(false);
+      }
+    });
+
+  return () => {
+    ignore = true;
+  };
+}, []);
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError("");
     void loadRegistrations();
-  }, [loadRegistrations]);
+  };
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
@@ -48,7 +73,7 @@ const MyRegistrationsPage = () => {
       {!loading && error && (
         <ErrorMessage
           message={error}
-          onRetry={() => void loadRegistrations()}
+          onRetry={handleRetry}
         />
       )}
 
